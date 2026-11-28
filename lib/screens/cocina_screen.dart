@@ -115,9 +115,9 @@ class _TarjetaCocina extends StatelessWidget {
             ),
           const SizedBox(height: 14),
           if (e == EstadoComanda.pendiente)
-            TacosBoton(etiqueta: 'Empezar a preparar', onPressed: () => store.avanzar(comanda)),
+            TacosBoton(etiqueta: 'Empezar a preparar', onPressed: () => intentar(context, store.avanzar(comanda))),
           if (e == EstadoComanda.preparando)
-            TacosBoton(etiqueta: 'Marcar listo', icono: Icons.check, onPressed: () => store.avanzar(comanda)),
+            TacosBoton(etiqueta: 'Marcar listo', icono: Icons.check, onPressed: () => intentar(context, store.avanzar(comanda))),
           if (e == EstadoComanda.listo)
             Text('Mesero avisado · esperando entrega', style: TacosText.body(17, c.listoTexto, weight: FontWeight.w700)),
         ],

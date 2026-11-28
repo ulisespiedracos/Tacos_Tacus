@@ -13,9 +13,10 @@ class Producto {
     this.activo = true,
   });
 
-  // Mandamos el objeto a la BD
+  // Mandamos el objeto por la red
   Map<String, dynamic> toMap() {
     return {
+      'id': id,
       'nombre': nombre,
       'precio': precio,
       'categoria': categoria,
@@ -23,10 +24,10 @@ class Producto {
     };
   }
 
-  // Recibimos los datos desde la BD y los convertimos en algo legible para Flutter
-  factory Producto.fromMap(String id, Map<String, dynamic> map) {
+  // Recibimos los datos de la red y los convertimos en un objeto
+  factory Producto.fromMap(Map<String, dynamic> map) {
     return Producto(
-      id: id,
+      id: map['id'] ?? '',
       nombre: map['nombre'] ?? '',
       precio: (map['precio'] ?? 0).toDouble(),
       categoria: map['categoria'] ?? '',

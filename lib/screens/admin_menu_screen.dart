@@ -90,7 +90,7 @@ class _FilaProductoAdmin extends StatelessWidget {
                   etiqueta: oculto ? 'Mostrar' : 'Ocultar',
                   variante: Variante.secundario,
                   alto: 48,
-                  onPressed: () => store.alternarProducto(producto.id),
+                  onPressed: () => intentar(context, store.alternarProducto(producto.id)),
                 ),
               ),
             ],
@@ -156,14 +156,18 @@ class _HojaProductoState extends State<_HojaProducto> {
             etiqueta: widget.producto == null ? 'Agregar producto' : 'Guardar cambios',
             onPressed: !_valido
                 ? null
-                : () {
-                    store.guardarProducto(
-                      id: widget.producto?.id,
-                      nombre: _nombre.text.trim(),
-                      precio: double.parse(_precio.text),
-                      categoria: _categoria.text.trim(),
+                : () async {
+                    final navegador = Navigator.of(context);
+                    final ok = await intentar(
+                      context,
+                      store.guardarProducto(
+                        id: widget.producto?.id,
+                        nombre: _nombre.text.trim(),
+                        precio: double.parse(_precio.text),
+                        categoria: _categoria.text.trim(),
+                      ),
                     );
-                    Navigator.of(context).pop();
+                    if (ok && context.mounted) navegador.pop();
                   },
           ),
         ),
@@ -189,9 +193,9 @@ class _TabMesas extends StatelessWidget {
           const SizedBox(height: 12),
           Row(
             children: [
-              TacosBoton(etiqueta: '−', variante: Variante.secundario, alto: 56, onPressed: store.numeroMesas > 1 ? () => store.cambiarNumeroMesas(store.numeroMesas - 1) : null),
+              TacosBoton(etiqueta: '−', variante: Variante.secundario, alto: 56, onPressed: store.numeroMesas > 1 ? () => intentar(context, store.cambiarNumeroMesas(store.numeroMesas - 1)) : null),
               Expanded(child: Center(child: Text('${store.numeroMesas}', style: TacosText.display(48, c.tinta)))),
-              TacosBoton(etiqueta: '+', variante: Variante.secundario, alto: 56, onPressed: () => store.cambiarNumeroMesas(store.numeroMesas + 1)),
+              TacosBoton(etiqueta: '+', variante: Variante.secundario, alto: 56, onPressed: () => intentar(context, store.cambiarNumeroMesas(store.numeroMesas + 1))),
             ],
           ),
         ],
@@ -223,7 +227,7 @@ class _TabCorte extends StatelessWidget {
             onPressed: () async {
               final partes = store.horaCorte.split(':');
               final t = await showTimePicker(context: context, initialTime: TimeOfDay(hour: int.parse(partes[0]), minute: int.parse(partes[1])));
-              if (t != null) store.cambiarHoraCorte('${dosDigitos(t.hour)}:${dosDigitos(t.minute)}');
+              if (t != null && context.mounted) await intentar(context, store.cambiarHoraCorte('${dosDigitos(t.hour)}:${dosDigitos(t.minute)}'));
             },
           ),
         ],
@@ -267,10 +271,12 @@ class _TabPinState extends State<_TabPin> {
             builder: (_, _) => TacosBoton(
               etiqueta: 'Guardar PIN',
               onPressed: RegExp(r'^\d{4}$').hasMatch(_nuevo.text)
-                  ? () {
-                      store.cambiarPin(_nuevo.text);
-                      _nuevo.clear();
-                      avisar(context, 'PIN actualizado.');
+                  ? () async {
+                      final ok = await intentar(context, store.cambiarPin(_nuevo.text));
+                      if (ok && context.mounted) {
+                        _nuevo.clear();
+                        avisar(context, 'PIN actualizado.');
+                      }
                     }
                   : null,
             ),

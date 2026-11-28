@@ -44,7 +44,7 @@ class ReportesScreen extends StatelessWidget {
             ),
           ),
         ],
-        accion: TacosBoton(etiqueta: 'Abrir día nuevo', onPressed: store.abrirDiaNuevo),
+        accion: TacosBoton(etiqueta: 'Abrir día nuevo', onPressed: () => intentar(context, store.abrirDiaNuevo())),
       );
     }
 
@@ -188,9 +188,10 @@ class _HojaCerrarDia extends StatelessWidget {
         const SizedBox(height: 20),
         TacosBoton(
           etiqueta: 'Confirmar cierre',
-          onPressed: () {
-            store.cerrarDia();
-            Navigator.of(context).pop();
+          onPressed: () async {
+            final navegador = Navigator.of(context);
+            await intentar(context, store.cerrarDia());
+            if (context.mounted) navegador.pop();
           },
         ),
         const SizedBox(height: 6),

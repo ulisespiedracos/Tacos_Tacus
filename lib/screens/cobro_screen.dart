@@ -22,6 +22,7 @@ class CobroScreen extends StatefulWidget {
 class _CobroScreenState extends State<CobroScreen> {
   MetodoPago _metodo = MetodoPago.efectivo;
   String _digitos = '';
+  bool _cobrando = false;
   Cuenta? _ultima; // la cuenta desaparece al pagarse; se conserva para el fondo de la hoja
 
   double get _recibido => _digitos.isEmpty ? 0 : double.parse(_digitos);
@@ -37,12 +38,16 @@ class _CobroScreenState extends State<CobroScreen> {
   }
 
   Future<void> _confirmar(Cuenta cuenta) async {
-    final store = context.read<TacosStore>();
-    final pagada = store.cobrar(cuenta.id, _metodo, _recibido);
-    if (pagada == null) {
-      avisar(context, 'No se pudo cobrar. Revisa el monto y las comandas.');
+    if (_cobrando) return;
+    setState(() => _cobrando = true);
+    final r = await context.read<TacosStore>().cobrar(cuenta, _metodo, _recibido);
+    if (!mounted) return;
+    if (!r.ok) {
+      setState(() => _cobrando = false);
+      avisar(context, r.error!);
       return;
     }
+    final pagada = Cuenta.fromMap(Map<String, dynamic>.from(r.datos['cuenta'] as Map));
     await mostrarHoja<void>(context, (_) => _HojaPagada(cuenta: pagada));
     if (mounted) irPestana(context, Pestana.mesas);
   }
@@ -146,7 +151,7 @@ class _CobroScreenState extends State<CobroScreen> {
       ],
       accion: TacosBoton(
         etiqueta: 'Confirmar pago · ${pesos(cuenta.total)}',
-        onPressed: alcanza ? () => _confirmar(cuenta) : null,
+        onPressed: alcanza && !_cobrando ? () => _confirmar(cuenta) : null,
       ),
     );
   }

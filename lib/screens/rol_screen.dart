@@ -3,9 +3,11 @@ import 'package:provider/provider.dart';
 
 import '../navegacion.dart';
 import '../providers/rol_provider.dart';
+import '../state/tacos_store.dart';
 import '../theme/tacos_theme.dart';
 import '../widgets/tacos_widgets.dart';
 import 'cocina_screen.dart';
+import 'hoja_conexion.dart';
 import 'mesas_screen.dart';
 
 /// 01 · Elegir rol.
@@ -20,6 +22,7 @@ class RolScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    final store = context.watch<TacosStore>();
     return Scaffold(
       body: SafeArea(
         child: ListView(
@@ -51,6 +54,17 @@ class RolScreen extends StatelessWidget {
             Text('El dueño entra como mesero.', style: TacosText.body(18, c.tinta, weight: FontWeight.w700)),
             const SizedBox(height: 6),
             Text('Administración está protegida con PIN.', style: TacosText.body(16, c.apagado)),
+            const SizedBox(height: 20),
+            TacosBoton(
+              etiqueta: !store.enRed
+                  ? 'Modo demostración · Conectar'
+                  : store.conectado
+                      ? 'Conectado a ${store.direccion}'
+                      : 'Sin conexión · ${store.direccion}',
+              icono: Icons.lan_outlined,
+              variante: Variante.secundario,
+              onPressed: () => mostrarHoja<void>(context, (_) => const HojaConexion()),
+            ),
           ],
         ),
       ),

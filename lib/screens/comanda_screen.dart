@@ -42,32 +42,24 @@ class _Contenido extends StatefulWidget {
 
 class _ContenidoState extends State<_Contenido> {
   int _categoria = 0;
-  // Para llevar: la cuenta se abre al enviar la primera comanda, no antes.
-  String? _cuentaId;
+  bool _enviando = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _cuentaId = widget.cuentaId;
-  }
-
-  void _enviar() {
+  Future<void> _enviar() async {
+    if (_enviando) return; // evita enviar dos veces la misma comanda
     final store = context.read<TacosStore>();
     final borrador = context.read<ComandaBorradorProvider>();
     final editando = widget.editando;
-    if (editando != null) {
-      final ok = store.editarComanda(editando, borrador.lineas);
-      if (!ok) {
-        avisar(context, 'Cocina ya empezó esta comanda: no se puede editar.');
-        return;
-      }
-      _irACuenta(editando.cuentaId);
+    setState(() => _enviando = true);
+    final r = editando != null
+        ? await store.editarComanda(editando, borrador.lineas)
+        : await store.enviarComanda(cuentaId: widget.cuentaId, etiqueta: widget.etiqueta, paraLlevar: widget.paraLlevar, lineas: borrador.lineas);
+    if (!mounted) return;
+    setState(() => _enviando = false);
+    if (!r.ok) {
+      avisar(context, r.error!);
       return;
     }
-    final cuentaId = _cuentaId ??
-        (widget.paraLlevar ? store.abrirCuentaParaLlevar(widget.etiqueta).id : store.abrirCuentaMesa(widget.etiqueta).id);
-    store.enviarComanda(cuentaId, borrador.lineas);
-    _irACuenta(cuentaId);
+    _irACuenta(r.datos['cuentaId'] as String);
   }
 
   void _irACuenta(String cuentaId) {
@@ -135,7 +127,7 @@ class _ContenidoState extends State<_Contenido> {
           TacosBoton(
             etiqueta: editando ? 'Guardar cambios' : 'Enviar a cocina',
             icono: Icons.arrow_forward,
-            onPressed: borrador.vacia ? null : _enviar,
+            onPressed: borrador.vacia || _enviando ? null : _enviar,
           ),
         ],
       ),

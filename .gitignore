@@ -50,3 +50,7 @@ app.*.map.json
 # Documentos de la materia y herramientas locales (no se suben al repositorio)
 /docs/
 /.claude/
+
+# Datos y registro del servidor
+datos_servidor*.json*
+registro_comunicacion.log

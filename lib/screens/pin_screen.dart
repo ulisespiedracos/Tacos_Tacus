@@ -32,17 +32,19 @@ class _PinScreenState extends State<PinScreen> {
     });
   }
 
-  void _entrar() {
-    final store = context.read<TacosStore>();
-    if (_pin == store.pin) {
-      store.abrirAdmin();
+  Future<void> _entrar() async {
+    final r = await context.read<TacosStore>().abrirAdmin(_pin);
+    if (!mounted) return;
+    if (r.ok) {
       irRaiz(context, const ReportesScreen());
-    } else {
-      setState(() {
-        _incorrecto = true;
-        _pin = '';
-      });
+      return;
     }
+    final incorrecto = r.error == 'PIN incorrecto.';
+    if (!incorrecto) avisar(context, r.error!);
+    setState(() {
+      _incorrecto = incorrecto;
+      _pin = '';
+    });
   }
 
   @override
@@ -107,7 +109,7 @@ class _PinScreenState extends State<PinScreen> {
           ],
           onTecla: _tecla,
         ),
-        Text('PIN de demostración: ${context.read<TacosStore>().pin}', style: TacosText.body(14, c.apagado)),
+        if (!context.watch<TacosStore>().enRed) Text('PIN de demostración: 1234', style: TacosText.body(14, c.apagado)),
       ],
       accion: TacosBoton(
         etiqueta: 'Entrar a Administración',

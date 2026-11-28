@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/comandamodel.dart';
 import '../navegacion.dart';
 import '../providers/tema_provider.dart';
+import '../state/tacos_store.dart';
 import '../theme/tacos_theme.dart';
 
 enum Pestana { mesas, cocina, admin }
@@ -52,6 +53,7 @@ class TacosScaffold extends StatelessWidget {
                 ],
               ),
             ),
+            const FranjaConexion(),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
@@ -70,6 +72,27 @@ class TacosScaffold extends StatelessWidget {
             if (pestana != null) BarraNavegacion(actual: pestana!),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Aviso visible cuando se usa un servidor y no hay conexión con él.
+class FranjaConexion extends StatelessWidget {
+  const FranjaConexion({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final store = context.watch<TacosStore>();
+    if (!store.enRed || store.conectado) return const SizedBox.shrink();
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        width: double.infinity,
+        color: c.error,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        child: Text('! Sin conexión con ${store.direccion} · Reintentando', style: TacosText.body(15, c.errorTexto, weight: FontWeight.w700)),
       ),
     );
   }
@@ -397,6 +420,13 @@ class CampoTexto extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Espera el resultado de una acción y muestra el motivo si el servidor la rechaza.
+Future<bool> intentar(BuildContext context, Future<Resultado> accion) async {
+  final r = await accion;
+  if (!r.ok && context.mounted) avisar(context, r.error!);
+  return r.ok;
 }
 
 void avisar(BuildContext context, String mensaje) {

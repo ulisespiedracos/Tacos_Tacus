@@ -1,5 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 enum EstadoComanda { pendiente, preparando, listo, entregada, cancelada }
 
 /// Una linea de la comanda guarda una copia del nombre y el precio del
@@ -91,18 +89,20 @@ class Comanda {
       );
 
   Map<String, dynamic> toMap() => {
+        'id': id,
         'numero': numero,
         'cuentaId': cuentaId,
         'etiqueta': etiqueta,
         'paraLlevar': paraLlevar,
         'estado': estado.name,
-        'creada': FieldValue.serverTimestamp(),
+        'creada': creada?.toIso8601String(),
+        'entregadaEn': entregadaEn?.toIso8601String(),
         'lineas': lineas.map((l) => l.toMap()).toList(),
       };
 
-  factory Comanda.fromMap(String id, Map<String, dynamic> map) {
+  factory Comanda.fromMap(Map<String, dynamic> map) {
     return Comanda(
-      id: id,
+      id: map['id'] ?? '',
       numero: map['numero'] ?? 0,
       cuentaId: map['cuentaId'] ?? '',
       etiqueta: map['etiqueta'] ?? '',
@@ -111,8 +111,9 @@ class Comanda {
         (e) => e.name == map['estado'],
         orElse: () => EstadoComanda.pendiente,
       ),
-      // Es null un instante mientras el servidor asigna la hora.
-      creada: (map['creada'] as Timestamp?)?.toDate(),
+      // La hora la asigna el servidor.
+      creada: DateTime.tryParse(map['creada'] ?? ''),
+      entregadaEn: DateTime.tryParse(map['entregadaEn'] ?? ''),
       lineas: ((map['lineas'] ?? []) as List)
           .map((l) => LineaComanda.fromMap(Map<String, dynamic>.from(l)))
           .toList(),

@@ -182,7 +182,7 @@ class _TarjetaComanda extends StatelessWidget {
           ],
           if (e == EstadoComanda.listo) ...[
             const SizedBox(height: 10),
-            TacosBoton(etiqueta: 'Entregar', icono: Icons.check, onPressed: () => store.avanzar(comanda)),
+            TacosBoton(etiqueta: 'Entregar', icono: Icons.check, onPressed: () => intentar(context, store.avanzar(comanda))),
           ],
           if (e == EstadoComanda.entregada && comanda.entregadaEn != null) ...[
             const SizedBox(height: 4),
@@ -213,10 +213,10 @@ class _HojaCancelarComanda extends StatelessWidget {
         TacosBoton(
           etiqueta: 'Sí, cancelar comanda',
           variante: Variante.peligro,
-          onPressed: () {
-            final ok = context.read<TacosStore>().cancelarComanda(comanda);
-            if (!ok) avisar(context, 'Cocina ya empezó esta comanda: no se puede cancelar.');
-            Navigator.of(context).pop(ok);
+          onPressed: () async {
+            final navegador = Navigator.of(context);
+            final ok = await intentar(context, context.read<TacosStore>().cancelarComanda(comanda));
+            if (context.mounted) navegador.pop(ok);
           },
         ),
         const SizedBox(height: 10),
@@ -280,9 +280,10 @@ class _HojaCancelarCuentaState extends State<_HojaCancelarCuenta> {
           variante: Variante.peligro,
           onPressed: bloqueada || _motivo == null
               ? null
-              : () {
-                  final r = store.cancelarCuenta(widget.cuenta.id, _motivos[_motivo!]);
-                  Navigator.of(context).pop(r != null);
+              : () async {
+                  final navegador = Navigator.of(context);
+                  final ok = await intentar(context, store.cancelarCuenta(widget.cuenta.id, _motivos[_motivo!]));
+                  if (context.mounted) navegador.pop(ok);
                 },
         ),
         const SizedBox(height: 10),

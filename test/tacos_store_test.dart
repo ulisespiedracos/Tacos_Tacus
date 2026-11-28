@@ -1,83 +1,85 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tacos/models/comandamodel.dart';
-import 'package:tacos/models/cuentamodel.dart';
-import 'package:tacos/state/tacos_store.dart';
+import 'package:tacos/nucleo/negocio.dart';
 
-LineaComanda _linea(double precio, int cantidad) => LineaComanda(productoId: 'p', nombre: 'Taco de pastor', precio: precio, cantidad: cantidad);
-
+/// Reglas del negocio (las mismas que aplica el servidor).
 void main() {
-  late TacosStore store;
+  late Negocio n;
 
-  setUp(() => store = TacosStore());
+  setUp(() => n = Negocio.inicial());
+
+  Map<String, dynamic> pedido(String mesa, {int cantidad = 2, double precioDelCliente = 1}) => {
+        'etiqueta': mesa,
+        'paraLlevar': false,
+        'lineas': [
+          LineaComanda(productoId: n.productos.first.id, nombre: 'x', precio: precioDelCliente, cantidad: cantidad).toMap(),
+        ],
+      };
+
+  Map<String, dynamic> ref(Comanda c) => {'cuentaId': c.cuentaId, 'comandaId': c.id, 'desde': c.estado.name};
+  Comanda unica(String mesa) => n.cuentaDeMesa(mesa)!.comandas.single;
 
   test('una mesa solo tiene una cuenta abierta', () {
-    final a = store.abrirCuentaMesa('06');
-    final b = store.abrirCuentaMesa('06');
-    expect(b.id, a.id);
+    n.ejecutar('enviarComanda', pedido('01'));
+    n.ejecutar('enviarComanda', pedido('01'));
+    expect(n.cuentasAbiertas.length, 1);
+    expect(n.cuentaDeMesa('01')!.comandas.length, 2);
+  });
+
+  test('el precio lo pone el menú del servidor, no el cliente', () {
+    n.ejecutar('enviarComanda', pedido('01', precioDelCliente: 0.5));
+    expect(unica('01').total, 36);
   });
 
   test('solo se edita y se cancela una comanda pendiente', () {
-    final cuenta = store.abrirCuentaMesa('06');
-    final comanda = store.enviarComanda(cuenta.id, [_linea(18, 2)]);
-
-    store.avanzar(comanda); // preparando
-    final enCurso = store.cuentaPorId(cuenta.id)!.comandas.single;
-    expect(store.editarComanda(enCurso, [_linea(18, 5)]), isFalse);
-    expect(store.cancelarComanda(enCurso), isFalse);
+    n.ejecutar('enviarComanda', pedido('01'));
+    n.ejecutar('avanzar', ref(unica('01'))); // preparando
+    expect(n.ejecutar('cancelarComanda', ref(unica('01'))).ok, isFalse);
+    expect(n.ejecutar('editarComanda', {...ref(unica('01')), 'lineas': pedido('01')['lineas']}).ok, isFalse);
   });
 
-  test('no se cobra con comandas en curso (arco inhibidor de tc)', () {
-    final cuenta = store.abrirCuentaMesa('06');
-    final comanda = store.enviarComanda(cuenta.id, [_linea(18, 2)]);
-    expect(store.puedeCobrar(store.cuentaPorId(cuenta.id)!), isFalse);
-
-    store.avanzar(comanda); // preparando
-    store.avanzar(store.cuentaPorId(cuenta.id)!.comandas.single); // lista
-    store.avanzar(store.cuentaPorId(cuenta.id)!.comandas.single); // entregada
-    expect(store.puedeCobrar(store.cuentaPorId(cuenta.id)!), isTrue);
+  test('dos dispositivos no avanzan dos veces la misma comanda', () {
+    n.ejecutar('enviarComanda', pedido('01'));
+    final vista = unica('01'); // ambos la ven pendiente
+    expect(n.ejecutar('avanzar', ref(vista)).ok, isTrue);
+    expect(n.ejecutar('avanzar', ref(vista)).ok, isFalse);
+    expect(unica('01').estado, EstadoComanda.preparando);
   });
 
-  test('el cobro en efectivo calcula el cambio y libera la mesa', () {
-    final cuenta = store.abrirCuentaMesa('06');
-    var comanda = store.enviarComanda(cuenta.id, [_linea(18, 2), _linea(22, 1)]);
+  test('no se cobra con comandas en curso, y al cobrar se libera la mesa', () {
+    n.ejecutar('enviarComanda', pedido('01'));
+    final id = n.cuentaDeMesa('01')!.id;
+    Map<String, dynamic> pago(num recibido) => {'cuentaId': id, 'metodo': 'efectivo', 'recibido': recibido, 'total': 36.0};
+
+    expect(n.ejecutar('cobrar', pago(100)).ok, isFalse);
     for (var i = 0; i < 3; i++) {
-      store.avanzar(comanda);
-      comanda = store.cuentaPorId(cuenta.id)!.comandas.single;
+      n.ejecutar('avanzar', ref(unica('01')));
     }
-
-    expect(store.cobrar(cuenta.id, MetodoPago.efectivo, 50), isNull); // total 58, no alcanza
-    final pagada = store.cobrar(cuenta.id, MetodoPago.efectivo, 100)!;
-    expect(pagada.total, 58);
-    expect(pagada.cambio, 42);
-    expect(store.cuentaDeMesa('06'), isNull);
+    expect(n.ejecutar('cobrar', pago(10)).ok, isFalse);
+    final r = n.ejecutar('cobrar', pago(100));
+    expect(r.ok, isTrue);
+    expect(r.datos['cuenta']['recibido'], 100);
+    expect(n.cuentaDeMesa('01'), isNull);
   });
 
-  test('no se cancela una cuenta con comandas en preparación, y se cancela con motivo si no', () {
-    final cuenta = store.abrirCuentaMesa('06');
-    final comanda = store.enviarComanda(cuenta.id, [_linea(18, 2)]);
-    store.avanzar(comanda); // preparando
-    expect(store.cancelarCuenta(cuenta.id, 'Cliente se retiró'), isNull);
-
-    final otra = store.abrirCuentaMesa('03');
-    store.enviarComanda(otra.id, [_linea(18, 1)]);
-    final cancelada = store.cancelarCuenta(otra.id, 'Pedido duplicado')!;
-    expect(cancelada.estado, EstadoCuenta.cancelada);
-    expect(cancelada.comandas.single.estado, EstadoComanda.cancelada);
-    expect(store.cuentaDeMesa('03'), isNull);
+  test('cancelar cuenta exige motivo', () {
+    n.ejecutar('enviarComanda', pedido('01'));
+    final id = n.cuentaDeMesa('01')!.id;
+    expect(n.ejecutar('cancelarCuenta', {'cuentaId': id, 'motivo': ''}).ok, isFalse);
+    expect(n.ejecutar('cancelarCuenta', {'cuentaId': id, 'motivo': 'Pedido duplicado'}).ok, isTrue);
+    expect(n.reporte.cancelaciones, 1);
   });
 
-  test('las comandas canceladas no suman al total de la cuenta', () {
-    final cuenta = store.abrirCuentaMesa('06');
-    final a = store.enviarComanda(cuenta.id, [_linea(18, 2)]);
-    store.enviarComanda(cuenta.id, [_linea(22, 1)]);
-    store.cancelarComanda(a);
-    expect(store.cuentaPorId(cuenta.id)!.total, 22);
+  test('datos con formato incorrecto se rechazan sin romper nada', () {
+    expect(n.ejecutar('enviarComanda', {'lineas': 'no es una lista'}).ok, isFalse);
+    expect(n.ejecutar('borrarTodo', {}).ok, isFalse);
   });
 
-  test('cerrar el día deja los contadores en cero', () {
-    expect(store.reporte.cuentas, greaterThan(0));
-    store.cerrarDia();
-    expect(store.reporte.cuentas, 0);
-    expect(store.reporte.ventas, 0);
+  test('el estado viaja y vuelve sin perder datos, y sin revelar el PIN', () {
+    final demo = Negocio(demo: true);
+    expect(demo.aMapa().containsKey('pin'), isFalse);
+    final copia = Negocio.desdeMapa(demo.aMapa());
+    expect(copia.cola.length, demo.cola.length);
+    expect(copia.reporte.ventas, demo.reporte.ventas);
   });
 }

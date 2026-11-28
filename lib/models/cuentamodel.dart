@@ -68,4 +68,32 @@ class Cuenta {
         motivoCancelacion: motivoCancelacion ?? this.motivoCancelacion,
         cerradaEn: cerradaEn ?? this.cerradaEn,
       );
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'etiqueta': etiqueta,
+        'paraLlevar': paraLlevar,
+        'abiertaEn': abiertaEn.toIso8601String(),
+        'estado': estado.name,
+        'comandas': comandas.map((c) => c.toMap()).toList(),
+        'metodo': metodo?.name,
+        'recibido': recibido,
+        'ticket': ticket,
+        'motivoCancelacion': motivoCancelacion,
+        'cerradaEn': cerradaEn?.toIso8601String(),
+      };
+
+  factory Cuenta.fromMap(Map<String, dynamic> map) => Cuenta(
+        id: map['id'],
+        etiqueta: map['etiqueta'],
+        paraLlevar: map['paraLlevar'] ?? false,
+        abiertaEn: DateTime.parse(map['abiertaEn']),
+        estado: EstadoCuenta.values.byName(map['estado']),
+        comandas: [for (final c in map['comandas'] as List) Comanda.fromMap(Map<String, dynamic>.from(c))],
+        metodo: map['metodo'] == null ? null : MetodoPago.values.byName(map['metodo']),
+        recibido: (map['recibido'] as num?)?.toDouble(),
+        ticket: map['ticket'],
+        motivoCancelacion: map['motivoCancelacion'],
+        cerradaEn: DateTime.tryParse(map['cerradaEn'] ?? ''),
+      );
 }
