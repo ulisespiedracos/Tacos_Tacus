@@ -107,26 +107,38 @@ class _MesasScreenState extends State<MesasScreen> {
                 style: TacosText.body(16, c.apagado),
               ),
             ),
-            if (cuentaSel != null)
-              TextButton(
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CuentaScreen(cuentaId: cuentaSel.id))),
-                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                child: Text('Ver cuenta →', style: TacosText.body(16, c.tinta, weight: FontWeight.w700)),
-              ),
           ],
         ),
       ],
-      accion: TacosBoton(
-        etiqueta: _seleccionada == null
-            ? 'Elige una mesa'
-            : cuentaSel == null
-                ? 'Mesa $_seleccionada · Abrir y tomar pedido'
-                : 'Mesa $_seleccionada · Agregar comanda',
-        icono: _seleccionada == null ? null : Icons.add,
-        onPressed: _seleccionada == null
-            ? null
-            : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ComandaScreen(etiqueta: _seleccionada!, paraLlevar: false))),
-      ),
+      accion: cuentaSel == null
+          // Mesa libre (o sin elegir): abrir y tomar el pedido.
+          ? TacosBoton(
+              etiqueta: _seleccionada == null ? 'Elige una mesa' : 'Mesa $_seleccionada · Abrir y tomar pedido',
+              icono: _seleccionada == null ? null : Icons.add,
+              onPressed: _seleccionada == null
+                  ? null
+                  : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ComandaScreen(etiqueta: _seleccionada!, paraLlevar: false))),
+            )
+          // Mesa ocupada: lo habitual es ver la cuenta y cobrar; agregar es lo secundario.
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TacosBoton(
+                  etiqueta: 'Mesa $_seleccionada · Ver cuenta y cobrar',
+                  icono: Icons.arrow_forward,
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CuentaScreen(cuentaId: cuentaSel.id))),
+                ),
+                const SizedBox(height: 8),
+                TacosBoton(
+                  etiqueta: 'Agregar comanda',
+                  icono: Icons.add,
+                  variante: Variante.secundario,
+                  alto: 48,
+                  onPressed: () => Navigator.of(context)
+                      .push(MaterialPageRoute(builder: (_) => ComandaScreen(etiqueta: _seleccionada!, paraLlevar: false, cuentaId: cuentaSel.id))),
+                ),
+              ],
+            ),
     );
   }
 }

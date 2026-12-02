@@ -85,7 +85,16 @@ class FranjaConexion extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c;
     final store = context.watch<TacosStore>();
-    if (!store.enRed || store.conectado) return const SizedBox.shrink();
+    if (store.enRed && store.conectado) return const SizedBox.shrink();
+    // Sin servidor, los datos son solo de este dispositivo: se avisa en todas las pantallas.
+    if (!store.enRed) {
+      return Container(
+        width: double.infinity,
+        color: c.pendiente,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        child: Text('Modo demostración · estos datos no se comparten con otros dispositivos', style: TacosText.body(15, c.tinta, weight: FontWeight.w700)),
+      );
+    }
     return Semantics(
       liveRegion: true,
       child: Container(
