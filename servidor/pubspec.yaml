@@ -1,0 +1,17 @@
+name: tacos_servidor
+description: "Servidor de sockets y base de datos SQLite de Tacos Tacus (sitio S1)."
+publish_to: 'none'
+version: 1.0.0
+
+environment:
+  sdk: ^3.13.1
+
+dependencies:
+  tacos:
+    path: ../
+  sqlite3: ^3.9.2
+  crypto: ^3.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

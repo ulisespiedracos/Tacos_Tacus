@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import '../nucleo/negocio.dart';
-import 'canal_tcp.dart';
-import 'protocolo.dart';
+import 'package:tacos/nucleo/negocio.dart';
+import 'package:tacos/red/canal_tcp.dart';
+import 'package:tacos/red/protocolo.dart';
+
+import 'almacen_sqlite.dart';
 
 /// Lado servidor de un WebSocket (clientes web).
 class _CanalWebServidor implements Canal {
@@ -28,35 +30,47 @@ class _Sesion {
   final int numero;
   final Canal canal;
   final String transporte;
-  String rol = '?';
+  String? rol; // null hasta que el cliente se presenta
   String plataforma = '?';
   bool admin = false;
   DateTime ultimoMensaje = DateTime.now();
 
-  String get nombre => 'cliente $numero [$rol · $plataforma · $transporte]';
+  String get nombre => 'cliente $numero [${rol ?? '?'} · $plataforma · $transporte]';
 }
 
-/// Servidor de sockets: dueño del estado del negocio.
+/// Servidor de sockets: sitio S1, dueño de la copia original de los datos.
 ///
-/// Escucha a la vez sockets TCP (móvil y escritorio) y WebSocket (web), y
-/// retransmite cada cambio a todos, sin importar la plataforma.
+/// Escucha a la vez sockets TCP (móvil y escritorio) y WebSocket (web). Después
+/// de cada cambio manda a cada sitio solo los fragmentos que le corresponden.
 ///
 /// Atiende a muchos clientes de forma asíncrona. Como Dart procesa los eventos
 /// de un mismo isolate de uno en uno, cada acción se ejecuta completa antes de
 /// la siguiente: es la exclusión mutua que evita, por ejemplo, abrir dos
 /// cuentas en la misma mesa.
 class ServidorTacos {
-  ServidorTacos({required this.negocio, void Function(String)? registro, this.archivo, this.inactividad = const Duration(seconds: 20)})
-      : _registro = registro ?? ((_) {});
+  ServidorTacos({
+    required this.negocio,
+    void Function(String)? registro,
+    this.almacen,
+    this.carpetaRespaldo,
+    this.cadaRespaldo = const Duration(minutes: 10),
+    this.inactividad = const Duration(seconds: 20),
+    this.cadaCorte = const Duration(seconds: 30),
+  }) : _registro = registro ?? ((_) {});
 
-  Negocio negocio;
-  final File? archivo;
+  final Negocio negocio;
+  final AlmacenSqlite? almacen;
+  final String? carpetaRespaldo;
+  final Duration cadaRespaldo;
   final Duration inactividad;
+  final Duration cadaCorte;
   final void Function(String) _registro;
 
   ServerSocket? _tcp;
   HttpServer? _web;
   Timer? _vigilante;
+  Timer? _temporizadorCorte;
+  Timer? _temporizadorRespaldo;
   final Set<_Sesion> _sesiones = {};
   int _siguienteCliente = 1;
   int _version = 1;
@@ -99,10 +113,16 @@ class ServidorTacos {
         _cerrar(s);
       }
     });
+    _temporizadorCorte = Timer.periodic(cadaCorte, (_) => revisarCorte(DateTime.now()));
+    if (almacen != null && carpetaRespaldo != null) {
+      _temporizadorRespaldo = Timer.periodic(cadaRespaldo, (_) => respaldar());
+    }
   }
 
   Future<void> detener() async {
     _vigilante?.cancel();
+    _temporizadorCorte?.cancel();
+    _temporizadorRespaldo?.cancel();
     for (final s in _sesiones.toList()) {
       _cerrar(s);
     }
@@ -110,6 +130,38 @@ class ServidorTacos {
     await _web?.close(force: true);
   }
 
+  // ------------------------------------------------------------ respaldo
+  /// Copia la base al sitio de respaldo (S5).
+  String? respaldar() {
+    final base = almacen;
+    final carpeta = carpetaRespaldo;
+    if (base == null || carpeta == null) return null;
+    try {
+      final ruta = base.respaldar(carpeta);
+      _registro('RESPALDO     copia guardada en $ruta');
+      return ruta;
+    } on Object catch (e) {
+      _registro('AVISO        no se pudo respaldar: $e');
+      return null;
+    }
+  }
+
+  // --------------------------------------------------------- corte diario
+  /// Cierra el día si ya pasó la hora de corte. Lo llama un temporizador.
+  bool revisarCorte(DateTime ahora) {
+    if (!negocio.corteAutomatico(ahora)) {
+      _persistir(); // puede haber avanzado solo el inicio de la jornada
+      return false;
+    }
+    final cierre = negocio.cierres.last;
+    _registro('CORTE        cierre automático de la jornada ${cierre.fecha}: \$${cierre.ventas} en ${cierre.cuentas} cuentas');
+    _persistir();
+    _difundir();
+    respaldar();
+    return true;
+  }
+
+  // ------------------------------------------------------------ conexiones
   void _atender(Canal canal, String transporte, String origen) {
     final sesion = _Sesion(_siguienteCliente++, canal, transporte);
     _sesiones.add(sesion);
@@ -137,7 +189,7 @@ class ServidorTacos {
         s.rol = '${m!['rol']}';
         s.plataforma = '${m['plataforma']}';
         _registro('RECIBIDO     ${s.nombre}: hola');
-        _enviar(s, _mensajeEstado());
+        _enviarEstado(s);
       case 'accion':
         _accion(s, m!);
       default:
@@ -157,6 +209,7 @@ class ServidorTacos {
     if (accion == 'salirAdmin') {
       s.admin = false;
       _enviar(s, {'tipo': 'respuesta', 'id': id, 'ok': true, 'datos': <String, dynamic>{}});
+      _enviarEstado(s);
       return;
     }
 
@@ -166,28 +219,70 @@ class ServidorTacos {
     } else {
       r = negocio.ejecutar(accion, datos);
     }
-    if (accion == 'verificarPin') s.admin = r.ok;
 
-    if (r.ok && accion != 'verificarPin') {
+    if (accion == 'verificarPin') {
+      s.admin = r.ok;
+      // Quien entra a administración recibe además los fragmentos del historial.
+      _enviar(s, {'tipo': 'respuesta', 'id': id, 'ok': r.ok, if (r.error != null) 'error': r.error, 'datos': r.datos});
+      if (r.ok) _enviarEstado(s);
+      return;
+    }
+
+    if (r.ok) {
       _version++;
-      _guardar();
-      // Primero el estado y después la respuesta: el socket conserva el orden,
-      // así que quien pidió la acción ya tiene los datos nuevos al recibir el "ok".
-      final estado = _mensajeEstado();
-      _registro('DIFUNDIDO    estado v$_version a ${_sesiones.length} cliente(s)');
-      for (final otro in _sesiones.toList()) {
-        _enviar(otro, estado, registrar: false);
+      if (!_persistir()) {
+        // Sin guardar en disco, la respuesta sería una promesa falsa.
+        _enviar(s, {'tipo': 'respuesta', 'id': id, 'ok': false, 'error': 'El servidor no pudo guardar el cambio.', 'datos': <String, dynamic>{}});
+        return;
       }
+      _difundir();
       if (r.evento != null) {
-        for (final otro in _sesiones.where((o) => o != s).toList()) {
+        for (final otro in _sesiones.where((o) => o != s && o.rol != null).toList()) {
           _enviar(otro, {'tipo': 'evento', ...r.evento!});
         }
       }
+      if (accion == 'cerrarDia') respaldar();
     }
+    // La respuesta va después del estado: quien pidió la acción ya tiene los datos nuevos.
     _enviar(s, {'tipo': 'respuesta', 'id': id, 'ok': r.ok, if (r.error != null) 'error': r.error, 'datos': r.datos});
   }
 
-  Map<String, dynamic> _mensajeEstado() => {'tipo': 'estado', 'version': _version, 'estado': negocio.aMapa()};
+  /// Guarda en la base lo que cambió. Devuelve falso si falló.
+  bool _persistir() {
+    final base = almacen;
+    final cambios = negocio.tomarCambios();
+    if (base == null) return true;
+    try {
+      base.guardar(cambios, negocio);
+      return true;
+    } on Object catch (e) {
+      _registro('ERROR        no se pudo guardar en la base de datos: $e');
+      return false;
+    }
+  }
+
+  /// Manda a cada sitio el estado de sus fragmentos.
+  void _difundir() {
+    _registro('DIFUNDIDO    estado v$_version a ${_sesiones.length} cliente(s)');
+    for (final s in _sesiones.toList()) {
+      _enviarEstado(s, registrar: false);
+    }
+  }
+
+  void _enviarEstado(_Sesion s, {bool registrar = true}) {
+    final rol = s.rol;
+    if (rol == null) return; // todavía no se presentó
+    _enviar(
+      s,
+      {
+        'tipo': 'estado',
+        'version': _version,
+        'fragmentos': Negocio.fragmentosDe(rol, admin: s.admin),
+        'estado': negocio.vista(rol, admin: s.admin),
+      },
+      registrar: registrar,
+    );
+  }
 
   void _enviar(_Sesion s, Map<String, dynamic> mensaje, {bool registrar = true}) {
     try {
@@ -199,22 +294,10 @@ class ServidorTacos {
     if (!registrar) return;
     final detalle = switch (mensaje['tipo']) {
       'respuesta' => 'respuesta #${mensaje['id']} ${mensaje['ok'] == true ? 'OK' : 'RECHAZADA: ${mensaje['error']}'}',
-      'estado' => 'estado v${mensaje['version']}',
+      'estado' => 'estado v${mensaje['version']} ${mensaje['fragmentos']}',
       'evento' => 'evento ${mensaje['evento']} #${mensaje['numero']}',
       _ => '${mensaje['tipo']}',
     };
     _registro('ENVIADO      ${s.nombre}: $detalle');
-  }
-
-  /// Guarda en disco escribiendo primero un temporal, para no dejar el archivo a medias.
-  void _guardar() {
-    final destino = archivo;
-    if (destino == null) return;
-    try {
-      final temporal = File('${destino.path}.tmp')..writeAsStringSync(jsonEncode(negocio.aMapa(privado: true)), flush: true);
-      temporal.renameSync(destino.path);
-    } on FileSystemException catch (e) {
-      _registro('AVISO        no se pudo guardar el estado: ${e.message}');
-    }
   }
 }

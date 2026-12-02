@@ -10,7 +10,7 @@ import '../nucleo/negocio.dart';
 import '../red/cliente_tacos.dart';
 import '../red/transporte.dart' show puertoDeEstaPlataforma;
 
-export '../nucleo/negocio.dart' show ReporteDia, Resultado;
+export '../nucleo/negocio.dart' show CierreDia, ReporteDia, Resultado;
 
 /// Estado que observa la interfaz.
 ///
@@ -124,6 +124,7 @@ class TacosStore extends ChangeNotifier {
   bool puedeCobrar(Cuenta cuenta) => _negocio.puedeCobrar(cuenta);
   bool puedeCancelarCuenta(Cuenta cuenta) => _negocio.puedeCancelarCuenta(cuenta);
   ReporteDia get reporte => _negocio.reporte;
+  List<CierreDia> get cierres => _negocio.cierres;
   List<({String titulo, String detalle, double monto})> get cancelacionesSesion => _negocio.cancelacionesSesion;
 
   // -------------------------------------------------------------- acciones

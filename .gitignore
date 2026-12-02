@@ -53,4 +53,8 @@ app.*.map.json
 
 # Datos y registro del servidor
 datos_servidor*.json*
+tacos.db*
+tacos_demo.db*
+respaldos/
 registro_comunicacion.log
+*.anterior

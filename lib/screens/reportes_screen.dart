@@ -125,6 +125,27 @@ class ReportesScreen extends StatelessWidget {
             ),
           ),
         ),
+        if (store.cierres.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          Text('CIERRES ANTERIORES', style: TacosText.display(30, c.tinta)),
+          const SizedBox(height: 8),
+          for (final cierre in store.cierres.reversed.take(3))
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.linea))),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${fechaCorta(DateTime.parse(cierre.fecha))} · ${cierre.automatico ? 'corte automático' : 'manual'}',
+                      style: TacosText.body(17, c.tinta),
+                    ),
+                  ),
+                  Text(pesos(cierre.ventas), style: TacosText.body(17, c.tinta, weight: FontWeight.w700)),
+                ],
+              ),
+            ),
+        ],
       ],
       accion: TacosBoton(
         etiqueta: 'Cerrar día',
